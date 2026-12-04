@@ -36,6 +36,8 @@ interface ZynexaContextValue {
   user: User | null;
   profile: UserProfile | null;
   authLoading: boolean;
+  emailVerificationRequired: boolean;
+  refreshEmailVerification: () => Promise<boolean>;
   dataLoading: boolean;
   dataError: string | null;
   retrySync: () => void;
@@ -116,6 +118,7 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [emailVerifiedState, setEmailVerifiedState] = useState(false);
   const [profileReady, setProfileReady] = useState(false);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
@@ -133,6 +136,7 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setUser(firebaseUser);
       if (!firebaseUser) {
         setProfile(null);
+        setEmailVerifiedState(false);
         setProfileReady(false);
         setDataError(null);
         setConversations([]);
@@ -141,6 +145,17 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setActions([]);
         setInsights([]);
         setCheckins([]);
+        setAuthLoading(false);
+        return;
+      }
+
+      setEmailVerifiedState(Boolean(firebaseUser.emailVerified));
+
+      // Enforce email verification strictly before allowing Firestore access or dashboard entry
+      if (!firebaseUser.emailVerified) {
+        setProfile(null);
+        setProfileReady(false);
+        setDataError(null);
         setAuthLoading(false);
         return;
       }
@@ -203,7 +218,7 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [syncAttempt]);
 
   useEffect(() => {
-    if (!user || !profileReady) return;
+    if (!user || !emailVerifiedState || !profileReady) return;
 
     setDataLoading(true);
     setDataError(null);
@@ -320,7 +335,7 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubInsights();
       unsubCheckins();
     };
-  }, [user, profileReady, syncAttempt]);
+  }, [user, emailVerifiedState, profileReady, syncAttempt]);
 
   const metrics: WorkspaceMetricsSnapshot = useMemo(() => {
     const totalPlanSteps = plans.reduce((acc, p) => acc + (p.totalStepsCount || p.steps.length), 0);
@@ -740,10 +755,27 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSyncAttempt((prev) => prev + 1);
   };
 
+  const refreshEmailVerification = async (): Promise<boolean> => {
+    const current = auth.currentUser;
+    if (!current) return false;
+    await current.reload();
+    await current.getIdToken(true);
+    const verified = Boolean(auth.currentUser?.emailVerified);
+    setEmailVerifiedState(verified);
+    if (verified) {
+      setSyncAttempt((prev) => prev + 1);
+    }
+    return verified;
+  };
+
+  const emailVerificationRequired = Boolean(user && !emailVerifiedState);
+
   const value: ZynexaContextValue = {
     user,
     profile,
     authLoading,
+    emailVerificationRequired,
+    refreshEmailVerification,
     dataLoading,
     dataError,
     retrySync,

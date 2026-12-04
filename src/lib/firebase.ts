@@ -9,11 +9,19 @@ import {
   PhoneMultiFactorGenerator,
   RecaptchaVerifier,
   TotpMultiFactorGenerator,
+  type User,
   type UserCredential,
+  browserLocalPersistence,
+  createUserWithEmailAndPassword,
   getAuth,
   getMultiFactorResolver,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  setPersistence,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -24,6 +32,11 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Ensure persistent authenticated sessions across page reloads
+void setPersistence(auth, browserLocalPersistence).catch(() => {
+  // Fallback cleanly if browser storage is restricted in embedded preview
+});
 
 export {
   PhoneAuthProvider,
@@ -125,7 +138,7 @@ export function formatEnrolledFactorLabel(hint: MultiFactorInfo): string {
       ? `${hint.displayName} (Authenticator App)`
       : 'Authenticator App (TOTP)';
   }
-  return hint.displayName || `Factor (${hint.factorId})`;
+  return hint.displayName || 'Additional Verification Factor';
 }
 
 export async function sendSmsMfaVerificationCode(
@@ -164,7 +177,26 @@ export async function completeTotpMfaSignIn(
 
 export function formatFirebaseAuthError(error: unknown): string {
   const code = getFirebaseErrorCode(error);
+  const rawMessage = error instanceof Error ? error.message.toLowerCase() : '';
+
   switch (code) {
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Please contact support for assistance.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+    case 'auth/invalid-login-credentials':
+      return 'Incorrect email or password. Please check your credentials and try again.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Try signing in or resetting your password.';
+    case 'auth/weak-password':
+      return 'Please choose a stronger password with at least 6 characters.';
+    case 'auth/missing-password':
+      return 'Please enter your password to continue.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists with this email using a different sign-in method. Sign in with that method instead.';
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
       return 'Sign-in window was closed before completing authentication. Please try again.';
@@ -178,21 +210,50 @@ export function formatFirebaseAuthError(error: unknown): string {
       return 'That verification code has expired. Request a new code to continue.';
     case 'auth/session-expired':
     case 'auth/user-token-expired':
-      return 'Your multi-factor sign-in session expired. Please cancel and sign in with Google again.';
+      return 'Your verification session expired. Please cancel and sign in again.';
     case 'auth/too-many-requests':
-      return 'Too many verification attempts. Please wait a moment before trying again.';
+      return 'Too many attempts were made. Please wait a few minutes before trying again.';
     case 'auth/captcha-check-failed':
     case 'auth/invalid-app-credential':
-      return 'Security verification (reCAPTCHA) could not be completed. Please retry sending the code.';
+      return 'Security verification (reCAPTCHA) did not complete. Please retry sending the code.';
     case 'auth/network-request-failed':
-      return 'Network connection was interrupted. Check your connection and retry.';
+      return 'Network connection was interrupted. Check your internet connection and retry.';
     case 'auth/quota-exceeded':
-      return 'SMS verification quota for this Firebase project was exceeded. Please try again later.';
+      return 'SMS verification quota for this project was reached. Please try again later.';
+    case 'auth/billing-not-enabled':
+      return 'SMS verification requires billing (Blaze plan) to be enabled on your Firebase project unless you use a configured test phone number.';
     case 'auth/operation-not-allowed':
-      return 'This verification method is not enabled in the Firebase project settings.';
+      if (rawMessage.includes('region')) {
+        return 'SMS delivery to this phone number region is currently restricted. Enable your country under Firebase Console → Authentication → Settings → SMS region policy, then try again.';
+      }
+      return 'SMS verification was rejected by the Firebase project configuration. Confirm that the Phone sign-in provider, SMS region policy for your country, and SMS MFA billing requirements are enabled in Firebase Console.';
+    case 'auth/requires-recent-login':
+      return 'For your security, please sign in again to complete this action.';
     default:
-      return error instanceof Error ? error.message : 'Unable to complete authentication right now.';
+      return 'Unable to complete authentication right now. Please try again.';
   }
+}
+
+export async function signUpWithEmail(email: string, password: string, displayName: string) {
+  const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const trimmedName = displayName.trim().slice(0, 120);
+  if (trimmedName) {
+    await updateProfile(credential.user, { displayName: trimmedName });
+  }
+  await sendEmailVerification(credential.user);
+  return credential;
+}
+
+export async function signInWithEmail(email: string, password: string) {
+  return signInWithEmailAndPassword(auth, email.trim(), password);
+}
+
+export async function sendVerificationEmailToUser(user: User) {
+  return sendEmailVerification(user);
+}
+
+export async function requestPasswordReset(email: string) {
+  return sendPasswordResetEmail(auth, email.trim());
 }
 
 export async function signInWithGoogle() {

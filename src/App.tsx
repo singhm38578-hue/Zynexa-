@@ -38,7 +38,7 @@ const NAV_ITEMS: {
 ];
 
 const ZynexaShell: React.FC = () => {
-  const { user, profile, authLoading } = useZynexa();
+  const { user, profile, authLoading, emailVerificationRequired } = useZynexa();
   const [activeView, setActiveView] = useState<ModuleView>('dashboard');
   const [pendingThinkPrompt, setPendingThinkPrompt] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -55,7 +55,7 @@ const ZynexaShell: React.FC = () => {
     );
   }
 
-  if (!user) {
+  if (!user || emailVerificationRequired) {
     return <AuthGate />;
   }
 

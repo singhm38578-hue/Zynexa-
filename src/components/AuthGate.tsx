@@ -1,18 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   BrainCircuit,
+  CheckCircle2,
   CheckSquare,
+  Eye,
+  EyeOff,
   FilePenLine,
   KeyRound,
   Loader2,
+  LogOut,
+  Mail,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Smartphone,
   TrendingUp,
   X,
 } from 'lucide-react';
+import { useZynexa } from '../context/ZynexaContext';
 import {
   RecaptchaVerifier,
   auth,
@@ -23,14 +31,21 @@ import {
   getEnrolledFactorKind,
   getFirebaseErrorCode,
   isMultiFactorAuthError,
+  requestPasswordReset,
   resolveMultiFactorError,
   sendSmsMfaVerificationCode,
+  sendVerificationEmailToUser,
+  signInWithEmail,
   signInWithGoogle,
+  signOutUser,
+  signUpWithEmail,
   type MultiFactorInfo,
   type MultiFactorResolver,
   type PhoneMultiFactorInfo,
 } from '../lib/firebase';
 import { ZynexaLogo } from './ZynexaLogo';
+
+type AuthMode = 'login' | 'signup' | 'reset';
 
 const CORE_PILLARS = [
   {
@@ -65,9 +80,30 @@ const CORE_PILLARS = [
   },
 ];
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const AuthGate: React.FC = () => {
-  const [signingIn, setSigningIn] = useState(false);
+  const { user, emailVerificationRequired, refreshEmailVerification } = useZynexa();
+
+  // Primary auth form state
+  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [submittingEmailAuth, setSubmittingEmailAuth] = useState(false);
+  const [signingInWithGoogle, setSigningInWithGoogle] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Email verification gate state
+  const [checkingVerification, setCheckingVerification] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [signingOutUnverified, setSigningOutUnverified] = useState(false);
 
   // Firebase MFA state (only populated when Firebase returns auth/multi-factor-auth-required)
   const [mfaResolver, setMfaResolver] = useState<MultiFactorResolver | null>(null);
@@ -77,7 +113,8 @@ export const AuthGate: React.FC = () => {
   const [sendingCode, setSendingCode] = useState(false);
   const [verifyingCode, setVerifyingCode] = useState(false);
   const [codeExpired, setCodeExpired] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [mfaStatusMessage, setMfaStatusMessage] = useState<string | null>(null);
+  const [useVisibleRecaptcha, setUseVisibleRecaptcha] = useState(false);
 
   const recaptchaMountRef = useRef<HTMLDivElement | null>(null);
   const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null);
@@ -102,6 +139,23 @@ export const AuthGate: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
+
+  const switchAuthMode = (nextMode: AuthMode) => {
+    setAuthMode(nextMode);
+    setError(null);
+    setNotice(null);
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+  };
+
   const resetMfaFlow = (keepError?: string) => {
     clearRecaptcha();
     setMfaResolver(null);
@@ -111,8 +165,21 @@ export const AuthGate: React.FC = () => {
     setSendingCode(false);
     setVerifyingCode(false);
     setCodeExpired(false);
-    setStatusMessage(null);
+    setMfaStatusMessage(null);
+    setUseVisibleRecaptcha(false);
     setError(keepError ?? null);
+  };
+
+  const beginMfaChallenge = (resolver: MultiFactorResolver) => {
+    clearRecaptcha();
+    setMfaResolver(resolver);
+    setSelectedHintIndex(0);
+    setVerificationId(null);
+    setVerificationCode('');
+    setCodeExpired(false);
+    setMfaStatusMessage(null);
+    setError(null);
+    setNotice(null);
   };
 
   const selectedHint: MultiFactorInfo | null =
@@ -129,34 +196,154 @@ export const AuthGate: React.FC = () => {
     setVerificationId(null);
     setVerificationCode('');
     setCodeExpired(false);
-    setStatusMessage(null);
+    setMfaStatusMessage(null);
     setError(null);
   };
 
-  const handleGoogleSignIn = async () => {
-    setSigningIn(true);
+  const handleEmailAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     setError(null);
-    setStatusMessage(null);
+    setNotice(null);
+
+    const trimmedEmail = email.trim();
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    if (authMode === 'signup') {
+      if (fullName.trim().length < 2) {
+        setError('Please enter your name (at least 2 characters).');
+        return;
+      }
+      if (password.length < 6) {
+        setError('Please choose a password with at least 6 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match. Please check and try again.');
+        return;
+      }
+    } else if (!password) {
+      setError('Please enter your password to sign in.');
+      return;
+    }
+
+    setSubmittingEmailAuth(true);
     try {
-      await signInWithGoogle();
+      if (authMode === 'signup') {
+        await signUpWithEmail(trimmedEmail, password, fullName);
+        setPassword('');
+        setConfirmPassword('');
+        setNotice(
+          'Your account was created and a verification email has been sent. Please verify your email before accessing the dashboard.'
+        );
+        setResendCooldown(30);
+      } else {
+        await signInWithEmail(trimmedEmail, password);
+        setPassword('');
+      }
     } catch (err) {
       if (isMultiFactorAuthError(err)) {
-        const resolver = resolveMultiFactorError(err);
-        setMfaResolver(resolver);
-        setSelectedHintIndex(0);
-        setVerificationId(null);
-        setVerificationCode('');
-        setCodeExpired(false);
-        setError(null);
+        beginMfaChallenge(resolveMultiFactorError(err));
       } else {
         setError(formatFirebaseAuthError(err));
       }
     } finally {
-      setSigningIn(false);
+      setSubmittingEmailAuth(false);
     }
   };
 
-  const handleSendSmsCode = async () => {
+  const handlePasswordResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+
+    const trimmedEmail = email.trim();
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setError('Please enter the valid email address associated with your account.');
+      return;
+    }
+
+    setSendingReset(true);
+    try {
+      await requestPasswordReset(trimmedEmail);
+      setNotice(
+        `If an account is registered for ${trimmedEmail}, a password reset link has been sent. Please check your inbox and spam folder.`
+      );
+    } catch (err) {
+      setError(formatFirebaseAuthError(err));
+    } finally {
+      setSendingReset(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setSigningInWithGoogle(true);
+    setError(null);
+    setNotice(null);
+    setMfaStatusMessage(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      if (isMultiFactorAuthError(err)) {
+        beginMfaChallenge(resolveMultiFactorError(err));
+      } else {
+        setError(formatFirebaseAuthError(err));
+      }
+    } finally {
+      setSigningInWithGoogle(false);
+    }
+  };
+
+  const handleCheckEmailVerification = async () => {
+    setCheckingVerification(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const verified = await refreshEmailVerification();
+      if (!verified) {
+        setError(
+          'Your email is not verified yet. Please click the verification link in your inbox (and check spam), then try again.'
+        );
+      }
+    } catch (err) {
+      setError(formatFirebaseAuthError(err));
+    } finally {
+      setCheckingVerification(false);
+    }
+  };
+
+  const handleResendVerificationEmail = async () => {
+    if (!user || resendCooldown > 0) return;
+    setResendingVerification(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await sendVerificationEmailToUser(user);
+      setResendCooldown(30);
+      setNotice(
+        `A fresh verification email was sent to ${user.email || 'your email address'}. Please check your inbox and spam folder.`
+      );
+    } catch (err) {
+      setError(formatFirebaseAuthError(err));
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
+  const handleSignOutUnverified = async () => {
+    setSigningOutUnverified(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await signOutUser();
+    } finally {
+      setSigningOutUnverified(false);
+    }
+  };
+
+  const handleSendSmsCode = async (forceVisibleRecaptcha = useVisibleRecaptcha) => {
     if (!mfaResolver || !selectedHint || selectedFactorKind !== 'phone') return;
     if (!recaptchaMountRef.current) {
       setError('Verification container is not ready. Please try again.');
@@ -166,7 +353,7 @@ export const AuthGate: React.FC = () => {
     setSendingCode(true);
     setError(null);
     setCodeExpired(false);
-    setStatusMessage(null);
+    setMfaStatusMessage(null);
 
     try {
       clearRecaptcha();
@@ -174,12 +361,14 @@ export const AuthGate: React.FC = () => {
       recaptchaMountRef.current.appendChild(childHost);
 
       const verifier = new RecaptchaVerifier(auth, childHost, {
-        size: 'invisible',
+        size: forceVisibleRecaptcha ? 'normal' : 'invisible',
         'expired-callback': () => {
-          setError('Security check expired. Please click Send Verification Code again.');
+          setError('Security check expired. Please request a new verification code.');
         },
       });
       recaptchaVerifierRef.current = verifier;
+
+      await verifier.render();
 
       const nextVerificationId = await sendSmsMfaVerificationCode(
         mfaResolver,
@@ -189,7 +378,7 @@ export const AuthGate: React.FC = () => {
       setVerificationId(nextVerificationId);
       setVerificationCode('');
       const phoneNumber = (selectedHint as PhoneMultiFactorInfo).phoneNumber;
-      setStatusMessage(
+      setMfaStatusMessage(
         phoneNumber
           ? `A 6-digit SMS verification code was sent to ${phoneNumber}.`
           : 'A 6-digit SMS verification code was sent to your enrolled phone.'
@@ -199,6 +388,14 @@ export const AuthGate: React.FC = () => {
       const code = getFirebaseErrorCode(err);
       if (code === 'auth/session-expired' || code === 'auth/user-token-expired') {
         resetMfaFlow(formatFirebaseAuthError(err));
+      } else if (
+        !forceVisibleRecaptcha &&
+        (code === 'auth/captcha-check-failed' || code === 'auth/invalid-app-credential')
+      ) {
+        setUseVisibleRecaptcha(true);
+        setError(
+          'Automatic security verification could not complete in this browser frame. Click "Send SMS Code" again to complete the visible security check.'
+        );
       } else {
         setError(formatFirebaseAuthError(err));
       }
@@ -240,6 +437,7 @@ export const AuthGate: React.FC = () => {
       setMfaResolver(null);
       setVerificationId(null);
       setVerificationCode('');
+      setUseVisibleRecaptcha(false);
     } catch (err) {
       const code = getFirebaseErrorCode(err);
       if (code === 'auth/code-expired') {
@@ -256,6 +454,8 @@ export const AuthGate: React.FC = () => {
     }
   };
 
+  const busy = submittingEmailAuth || signingInWithGoogle || sendingReset;
+
   return (
     <div className="min-h-screen zynexa-canvas flex flex-col justify-between px-5 py-8 sm:px-8 lg:px-14">
       <header className="max-w-6xl w-full mx-auto flex items-center justify-between gap-8">
@@ -268,7 +468,7 @@ export const AuthGate: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-6xl w-full mx-auto my-auto py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+      <main className="max-w-6xl w-full mx-auto my-auto py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
         <div className="lg:col-span-7 space-y-6">
           <p className="text-xs font-medium tracking-[0.22em] text-cyan-300">
             YOUR INTELLIGENCE. YOUR WORLD.
@@ -281,31 +481,84 @@ export const AuthGate: React.FC = () => {
             execution, and grounded self-improvement into one private, persistent AI workspace.
           </p>
 
-          {!mfaResolver ? (
-            <div className="pt-2 flex flex-col sm:flex-row sm:items-center gap-4">
-              <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                disabled={signingIn}
-                className="inline-flex items-center justify-center gap-3 px-6 py-3.5 rounded-xl bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-semibold text-sm shadow-lg shadow-blue-950/50 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
-              >
-                {signingIn ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Connecting to Google...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Continue with Google</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-              <p className="text-xs text-slate-400">
-                Private Firestore storage · Your data is accessible only to your verified account
-              </p>
+          {/* 1. Email Verification Gate (strictly blocks unverified signed-in users from dashboard) */}
+          {emailVerificationRequired && user ? (
+            <div className="glass-surface rounded-2xl p-5 sm:p-6 max-w-xl border border-cyan-400/25 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 text-cyan-300 shrink-0">
+                  <Mail className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold text-white">Verify Your Email Address</h2>
+                  <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                    Before entering your private ZYNEXA workspace, please verify{' '}
+                    <span className="font-medium text-cyan-200 break-all">
+                      {user.email || 'your account email'}
+                    </span>{' '}
+                    using the confirmation link we sent to your inbox.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleCheckEmailVerification()}
+                  disabled={checkingVerification || resendingVerification || signingOutUnverified}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {checkingVerification ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Checking Status...</span>
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="w-4 h-4" />
+                      <span>I&apos;ve Verified My Email</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleResendVerificationEmail()}
+                  disabled={
+                    resendingVerification ||
+                    checkingVerification ||
+                    signingOutUnverified ||
+                    resendCooldown > 0
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {resendingVerification ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Sending...</span>
+                    </>
+                  ) : resendCooldown > 0 ? (
+                    <span>Resend in {resendCooldown}s</span>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Resend Verification Email</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleSignOutUnverified()}
+                  disabled={signingOutUnverified || checkingVerification}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-transparent hover:bg-slate-800/60 border border-slate-800 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{signingOutUnverified ? 'Signing out...' : 'Sign Out'}</span>
+                </button>
+              </div>
             </div>
-          ) : (
+          ) : mfaResolver ? (
+            /* 2. Multi-Factor Authentication Challenge */
             <div className="glass-surface rounded-2xl p-5 sm:p-6 max-w-xl border border-cyan-400/25 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
@@ -321,8 +574,8 @@ export const AuthGate: React.FC = () => {
                       Second-Factor Verification Required
                     </h2>
                     <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-                      Your Google account requires multi-factor authentication before ZYNEXA can
-                      sign you in.
+                      Your account requires multi-factor authentication before ZYNEXA can sign you
+                      in.
                     </p>
                   </div>
                 </div>
@@ -337,7 +590,6 @@ export const AuthGate: React.FC = () => {
                 </button>
               </div>
 
-              {/* Enrolled Factor Selector / Display */}
               {mfaResolver.hints.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-xs font-medium text-slate-300">
@@ -369,7 +621,7 @@ export const AuthGate: React.FC = () => {
               )}
 
               {/* Dedicated DOM mount for Firebase RecaptchaVerifier */}
-              <div ref={recaptchaMountRef} />
+              <div ref={recaptchaMountRef} className={useVisibleRecaptcha ? 'py-1' : ''} />
 
               {selectedFactorKind === 'phone' && !verificationId && (
                 <div className="space-y-3 pt-1">
@@ -406,14 +658,28 @@ export const AuthGate: React.FC = () => {
                       Cancel
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    disabled={sendingCode}
+                    onClick={() => {
+                      const nextMode = !useVisibleRecaptcha;
+                      setUseVisibleRecaptcha(nextMode);
+                      clearRecaptcha();
+                    }}
+                    className="text-[11px] text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
+                  >
+                    {useVisibleRecaptcha
+                      ? 'Switch back to automatic security verification'
+                      : 'Security check blocked in preview? Use visible reCAPTCHA'}
+                  </button>
                 </div>
               )}
 
               {((selectedFactorKind === 'phone' && verificationId) ||
                 selectedFactorKind === 'totp') && (
                 <form onSubmit={handleVerifySecondFactor} className="space-y-3 pt-1">
-                  {statusMessage && (
-                    <p className="text-xs text-cyan-200 leading-relaxed">{statusMessage}</p>
+                  {mfaStatusMessage && (
+                    <p className="text-xs text-cyan-200 leading-relaxed">{mfaStatusMessage}</p>
                   )}
                   {selectedFactorKind === 'totp' && (
                     <p className="text-xs text-slate-300 leading-relaxed">
@@ -491,9 +757,8 @@ export const AuthGate: React.FC = () => {
               {selectedFactorKind === 'unsupported' && selectedHint && (
                 <div className="space-y-3 pt-1">
                   <p className="text-xs text-amber-200 leading-relaxed">
-                    Your account uses an enrolled factor ({selectedHint.factorId}) that is not
-                    supported in this web flow. Sign-in cannot proceed without completing
-                    second-factor verification.
+                    Your account uses an enrolled factor that is not supported in this web flow.
+                    Sign-in cannot proceed without completing second-factor verification.
                   </p>
                   <button
                     type="button"
@@ -504,6 +769,276 @@ export const AuthGate: React.FC = () => {
                   </button>
                 </div>
               )}
+            </div>
+          ) : authMode === 'reset' ? (
+            /* 3. Forgot Password Panel */
+            <div className="glass-surface rounded-2xl p-5 sm:p-6 max-w-xl border border-slate-800/80 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-white">Reset Your Password</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Enter your account email and we will send a Firebase password reset link.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('login')}
+                  disabled={sendingReset}
+                  className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to Sign In</span>
+                </button>
+              </div>
+
+              <form onSubmit={handlePasswordResetSubmit} className="space-y-3.5">
+                <div className="space-y-1.5">
+                  <label htmlFor="reset-email" className="block text-xs font-medium text-slate-300">
+                    Email Address
+                  </label>
+                  <input
+                    id="reset-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    disabled={sendingReset}
+                    placeholder="you@example.com"
+                    className="w-full rounded-xl bg-[#060B18]/90 border border-slate-700/80 focus:border-cyan-400/60 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 px-4 py-2.5 text-sm text-white placeholder:text-slate-500"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={sendingReset}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-semibold text-sm shadow-lg shadow-blue-950/50 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {sendingReset ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Sending Reset Link...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mail className="w-4 h-4" />
+                      <span>Send Password Reset Email</span>
+                    </>
+                  )}
+                </button>
+              </form>
+            </div>
+          ) : (
+            /* 4. Primary Email/Password + Google Authentication Panel */
+            <div className="glass-surface rounded-2xl p-5 sm:p-6 max-w-xl border border-slate-800/80 space-y-4">
+              <div className="grid grid-cols-2 p-1 rounded-xl bg-[#060B18]/90 border border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('login')}
+                  disabled={busy}
+                  className={`py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    authMode === 'login'
+                      ? 'bg-gradient-to-r from-blue-600/30 to-cyan-500/20 text-white border border-cyan-400/30'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('signup')}
+                  disabled={busy}
+                  className={`py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    authMode === 'signup'
+                      ? 'bg-gradient-to-r from-blue-600/30 to-cyan-500/20 text-white border border-cyan-400/30'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  Create Account
+                </button>
+              </div>
+
+              <form onSubmit={handleEmailAuthSubmit} className="space-y-3.5" noValidate>
+                {authMode === 'signup' && (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="auth-fullname"
+                      className="block text-xs font-medium text-slate-300"
+                    >
+                      Full Name
+                    </label>
+                    <input
+                      id="auth-fullname"
+                      type="text"
+                      autoComplete="name"
+                      required
+                      maxLength={120}
+                      value={fullName}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      disabled={busy}
+                      placeholder="Alex Mercer"
+                      className="w-full rounded-xl bg-[#060B18]/90 border border-slate-700/80 focus:border-cyan-400/60 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 px-4 py-2.5 text-sm text-white placeholder:text-slate-500"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label htmlFor="auth-email" className="block text-xs font-medium text-slate-300">
+                    Email Address
+                  </label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    disabled={busy}
+                    placeholder="you@example.com"
+                    className="w-full rounded-xl bg-[#060B18]/90 border border-slate-700/80 focus:border-cyan-400/60 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 px-4 py-2.5 text-sm text-white placeholder:text-slate-500"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="auth-password"
+                      className="block text-xs font-medium text-slate-300"
+                    >
+                      Password
+                    </label>
+                    {authMode === 'login' && (
+                      <button
+                        type="button"
+                        onClick={() => switchAuthMode('reset')}
+                        disabled={busy}
+                        className="text-xs text-cyan-300 hover:text-cyan-200 transition-colors cursor-pointer"
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="auth-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+                      required
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      disabled={busy}
+                      placeholder={authMode === 'signup' ? 'At least 6 characters' : '••••••••'}
+                      className="w-full rounded-xl bg-[#060B18]/90 border border-slate-700/80 focus:border-cyan-400/60 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 pl-4 pr-11 py-2.5 text-sm text-white placeholder:text-slate-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-200 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {authMode === 'signup' && (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="auth-confirm-password"
+                      className="block text-xs font-medium text-slate-300"
+                    >
+                      Confirm Password
+                    </label>
+                    <input
+                      id="auth-confirm-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value);
+                        if (error) setError(null);
+                      }}
+                      disabled={busy}
+                      placeholder="Re-enter your password"
+                      className="w-full rounded-xl bg-[#060B18]/90 border border-slate-700/80 focus:border-cyan-400/60 focus:outline-none focus:ring-2 focus:ring-cyan-500/20 px-4 py-2.5 text-sm text-white placeholder:text-slate-500"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-semibold text-sm shadow-lg shadow-blue-950/50 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {submittingEmailAuth ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>
+                        {authMode === 'signup' ? 'Creating Account...' : 'Signing In...'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {authMode === 'signup' ? 'Create ZYNEXA Account' : 'Sign In with Email'}
+                      </span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-slate-800/90" />
+                <span className="text-[11px] text-slate-500 uppercase tracking-wider">or</span>
+                <div className="h-px flex-1 bg-slate-800/90" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleGoogleSignIn()}
+                disabled={busy}
+                className="w-full inline-flex items-center justify-center gap-3 px-5 py-3 rounded-xl bg-slate-900/90 hover:bg-slate-800/90 border border-slate-700/80 text-slate-100 font-medium text-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {signingInWithGoogle ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-cyan-300" />
+                    <span>Connecting to Google...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Continue with Google</span>
+                    <ArrowRight className="w-4 h-4 text-cyan-300" />
+                  </>
+                )}
+              </button>
+
+              <p className="text-[11px] text-slate-400 text-center">
+                Private Firestore storage · Accessible only to your verified account
+              </p>
+            </div>
+          )}
+
+          {notice && (
+            <div
+              role="status"
+              className="rounded-xl border border-cyan-400/30 bg-cyan-950/35 px-4 py-3 text-sm text-cyan-100 max-w-xl flex items-start gap-2.5"
+            >
+              <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-cyan-300" />
+              <span>{notice}</span>
             </div>
           )}
 
