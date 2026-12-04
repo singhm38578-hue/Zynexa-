@@ -1,0 +1,221 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile and consent settings for ZYNEXA.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "analyticsApproved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "analyticsApproved", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A THINK conversational session owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "lastMessagePreview": { "type": "string", "maxLength": 300 },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "lastMessagePreview", "messageCount", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "An individual turn within a THINK conversation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "conversationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"], "maxLength": 20 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "conversationId", "role", "content", "createdAt"]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "A personalized PLAN roadmap with bounded actionable steps.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Study", "Work", "Business", "Personal"], "maxLength": 32 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "timeframe": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "steps": { "type": "array", "description": "Ordered list of up to 30 actionable plan steps." },
+        "completedStepsCount": { "type": "integer" },
+        "totalStepsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "summary",
+        "timeframe",
+        "steps",
+        "completedStepsCount",
+        "totalStepsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Creation": {
+      "title": "Creation",
+      "description": "Editable structured digital content created in the CREATE studio.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "contentType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tone": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 25000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "contentType", "tone", "prompt", "content", "createdAt", "updatedAt"]
+    },
+    "ExecutionAction": {
+      "title": "ExecutionAction",
+      "description": "An approval-gated digital task proposal and execution audit record in EXECUTE.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestText": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "email_draft",
+            "calendar_ics",
+            "markdown_export",
+            "csv_export",
+            "checklist_plan",
+            "external_handoff"
+          ],
+          "maxLength": 40
+        },
+        "executionCapability": {
+          "type": "string",
+          "enum": ["direct_local_action", "manual_handoff"],
+          "maxLength": 40
+        },
+        "proposedSummary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "payloadPreview": { "type": "string", "minLength": 1, "maxLength": 15000 },
+        "honestyNote": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "mailtoRecipient": { "type": "string", "maxLength": 200 },
+        "mailtoSubject": { "type": "string", "maxLength": 200 },
+        "fileName": { "type": "string", "maxLength": 140 },
+        "status": {
+          "type": "string",
+          "enum": ["pending_approval", "executed", "manual_handoff", "rejected"],
+          "maxLength": 32
+        },
+        "executionResult": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "requestText",
+        "title",
+        "actionType",
+        "executionCapability",
+        "proposedSummary",
+        "payloadPreview",
+        "honestyNote",
+        "mailtoRecipient",
+        "mailtoSubject",
+        "fileName",
+        "status",
+        "executionResult",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProgressInsight": {
+      "title": "ProgressInsight",
+      "description": "An AI-generated progress analysis saved in IMPROVE after explicit user approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "strengths": { "type": "array", "description": "Up to 10 strengths strings." },
+        "bottlenecks": { "type": "array", "description": "Up to 10 bottleneck strings." },
+        "recommendations": { "type": "array", "description": "Up to 10 recommendation objects." },
+        "userNote": { "type": "string", "maxLength": 1000 },
+        "metricsSnapshot": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "summary",
+        "strengths",
+        "bottlenecks",
+        "recommendations",
+        "userNote",
+        "metricsSnapshot",
+        "createdAt"
+      ]
+    },
+    "ActivityCheckin": {
+      "title": "ActivityCheckin",
+      "description": "A user-logged reflection entry in IMPROVE for grounded progress tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "focusArea": { "type": "string", "enum": ["Study", "Work", "Business", "Personal"], "maxLength": 32 },
+        "energyLevel": { "type": "integer" },
+        "note": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "focusArea", "energyLevel", "note", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and analytics consent state."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "User-owned THINK conversations."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Immutable message turns within a THINK conversation."
+    },
+    "/users/{userId}/plans/{planId}": {
+      "schema": { "$ref": "#/entities/Plan" },
+      "description": "User-owned personalized plans and actionable steps."
+    },
+    "/users/{userId}/creations/{creationId}": {
+      "schema": { "$ref": "#/entities/Creation" },
+      "description": "User-owned generated and editable content items."
+    },
+    "/users/{userId}/actions/{actionId}": {
+      "schema": { "$ref": "#/entities/ExecutionAction" },
+      "description": "User-owned approval-gated EXECUTE action records."
+    },
+    "/users/{userId}/insights/{insightId}": {
+      "schema": { "$ref": "#/entities/ProgressInsight" },
+      "description": "User-owned IMPROVE progress analysis snapshots."
+    },
+    "/users/{userId}/checkins/{checkinId}": {
+      "schema": { "$ref": "#/entities/ActivityCheckin" },
+      "description": "User-owned IMPROVE activity check-ins."
+    }
+  }
+}

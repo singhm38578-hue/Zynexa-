@@ -1,0 +1,6 @@
+{
+  "name": "ZYNEXA – AI LIFE OS",
+  "description": "Your Intelligence. Your World. Your Second Brain — a personal AI Life Operating System built around Think, Plan, Create, Execute, and Improve.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
