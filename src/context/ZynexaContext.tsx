@@ -13,7 +13,13 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  auth,
+  db,
+  formatFirestoreUserError,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
 import {
   type ActivityCheckinItem,
   type Conversation,
@@ -163,7 +169,9 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setDataError(null);
 
       const userPath = `users/${firebaseUser.uid}`;
+      let opType = OperationType.GET;
       try {
+        await firebaseUser.getIdToken(syncAttempt > 0);
         const userRef = doc(db, 'users', firebaseUser.uid);
         const snap = await getDoc(userRef);
         const safeDisplayName = (firebaseUser.displayName || 'ZYNEXA User').slice(
@@ -174,6 +182,7 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const safePhoto = (firebaseUser.photoURL || '').slice(0, 1000);
 
         if (!snap.exists()) {
+          opType = OperationType.CREATE;
           await setDoc(userRef, {
             uid: firebaseUser.uid,
             displayName: safeDisplayName,
@@ -187,10 +196,13 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const existingData = snap.data() as UserProfile;
           if (
             existingData.displayName !== safeDisplayName ||
+            existingData.email !== safeEmail ||
             existingData.photoURL !== safePhoto
           ) {
+            opType = OperationType.UPDATE;
             await updateDoc(userRef, {
               displayName: safeDisplayName,
+              email: safeEmail,
               photoURL: safePhoto,
               updatedAt: serverTimestamp(),
             });
@@ -199,15 +211,14 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setProfileReady(true);
       } catch (error) {
         try {
-          handleFirestoreError(error, OperationType.WRITE, userPath);
-        } catch (wrapped) {
-          const msg =
-            error instanceof Error
-              ? error.message
-              : wrapped instanceof Error
-                ? wrapped.message
-                : 'Unable to sync your private workspace profile.';
-          setDataError(msg);
+          handleFirestoreError(error, opType, userPath);
+        } catch {
+          setDataError(
+            formatFirestoreUserError(
+              error,
+              'Unable to sync your private workspace profile. Click Retry Sync to try again.'
+            )
+          );
         }
       } finally {
         setAuthLoading(false);
@@ -236,9 +247,10 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, op, path);
       } catch {
         setDataError(
-          err instanceof Error
-            ? `Unable to load private workspace data (${path}): ${err.message}`
-            : `Unable to load private workspace data (${path}).`
+          formatFirestoreUserError(
+            err,
+            'Unable to load your private workspace data. Click Retry Sync to try again.'
+          )
         );
       }
     };
@@ -364,6 +376,9 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const requireUid = () => {
     if (!user) throw new Error('You must be signed in to save data.');
+    if (!user.emailVerified) {
+      throw new Error('Please verify your email address before saving data.');
+    }
     return user.uid;
   };
 

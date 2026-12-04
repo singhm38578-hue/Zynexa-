@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   type MultiFactorError,
@@ -23,12 +23,43 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
+} from 'firebase/firestore';
+import firebaseAppletConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const firebaseConfig = {
+  apiKey: firebaseAppletConfig.apiKey,
+  authDomain: firebaseAppletConfig.authDomain,
+  projectId: firebaseAppletConfig.projectId,
+  storageBucket: firebaseAppletConfig.storageBucket,
+  messagingSenderId: firebaseAppletConfig.messagingSenderId,
+  appId: firebaseAppletConfig.appId,
+};
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+
+function createFirestoreInstance(): Firestore {
+  const customDbId =
+    firebaseAppletConfig.firestoreDatabaseId &&
+    firebaseAppletConfig.firestoreDatabaseId !== '(default)'
+      ? firebaseAppletConfig.firestoreDatabaseId
+      : undefined;
+
+  try {
+    return customDbId
+      ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, customDbId)
+      : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+  } catch {
+    return customDbId ? getFirestore(app, customDbId) : getFirestore(app);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -96,6 +127,64 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+export function formatFirestoreUserError(
+  error: unknown,
+  fallback = 'Unable to sync with Cloud Firestore right now. Please try again.'
+): string {
+  let message = '';
+  let code = getFirebaseErrorCode(error).toLowerCase();
+
+  if (error instanceof Error) {
+    message = error.message;
+    // Unwrap structured JSON thrown by handleFirestoreError
+    if (message.startsWith('{') && message.includes('"operationType"')) {
+      try {
+        const parsed = JSON.parse(message) as { error?: unknown };
+        if (typeof parsed.error === 'string') {
+          message = parsed.error;
+        }
+      } catch {
+        // Keep original message if not valid JSON
+      }
+    }
+  } else if (typeof error === 'string') {
+    message = error;
+  }
+
+  const lower = `${code} ${message}`.toLowerCase();
+
+  if (
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions')
+  ) {
+    return `Firestore denied this request for project ${firebaseConfig.projectId}. Confirm the ZYNEXA firestore.rules are published and you are signed in with a verified account, then retry.`;
+  }
+
+  if (
+    lower.includes('the client is offline') ||
+    lower.includes('unavailable') ||
+    lower.includes('network') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('deadline-exceeded')
+  ) {
+    return 'You appear to be offline or Cloud Firestore is temporarily unreachable. Check your internet connection and try again.';
+  }
+
+  if (lower.includes('resource-exhausted') || lower.includes('quota')) {
+    return 'Cloud Firestore usage quota was temporarily reached. Please wait and try again later.';
+  }
+
+  if (lower.includes('unauthenticated')) {
+    return 'Your sign-in session expired. Please sign out and sign in again.';
+  }
+
+  if (message && !message.startsWith('{') && !lower.includes('firebase:')) {
+    return message;
+  }
+
+  return fallback;
 }
 
 export function getFirebaseErrorCode(error: unknown): string {
@@ -227,6 +316,10 @@ export function formatFirebaseAuthError(error: unknown): string {
         return 'SMS delivery to this phone number region is currently restricted. Enable your country under Firebase Console → Authentication → Settings → SMS region policy, then try again.';
       }
       return 'SMS verification was rejected by the Firebase project configuration. Confirm that the Phone sign-in provider, SMS region policy for your country, and SMS MFA billing requirements are enabled in Firebase Console.';
+    case 'auth/configuration-not-found':
+      return 'Firebase Authentication is not enabled yet for this Firebase project. Open Firebase Console → Authentication → Get Started and enable Email/Password and Google sign-in.';
+    case 'auth/unauthorized-domain':
+      return 'This app domain is not authorized in Firebase Authentication yet. Add this preview domain under Firebase Console → Authentication → Settings → Authorized domains.';
     case 'auth/requires-recent-login':
       return 'For your security, please sign in again to complete this action.';
     default:
@@ -269,7 +362,9 @@ async function testConnection() {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      console.warn(
+        `Cloud Firestore (${firebaseConfig.projectId}) is currently unreachable. Ensure the (default) Firestore database is created and enabled in Firebase Console.`
+      );
     }
   }
 }

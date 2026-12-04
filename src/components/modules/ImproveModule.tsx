@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useZynexa } from '../../context/ZynexaContext';
 import { callImproveApi } from '../../lib/api';
+import { formatFirestoreUserError } from '../../lib/firebase';
 import {
   formatRelativeDate,
   type ModuleView,
@@ -61,7 +62,7 @@ export const ImproveModule: React.FC<ImproveModuleProps> = ({ onNavigate }) => {
     try {
       await updateAnalyticsApproval(!isApproved);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update consent preference.');
+      setError(formatFirestoreUserError(err, 'Unable to update consent preference.'));
     } finally {
       setUpdatingConsent(false);
     }
@@ -84,9 +85,27 @@ export const ImproveModule: React.FC<ImproveModuleProps> = ({ onNavigate }) => {
       });
       setCheckinNote('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save progress check-in.');
+      setError(formatFirestoreUserError(err, 'Unable to save progress check-in.'));
     } finally {
       setSavingCheckin(false);
+    }
+  };
+
+  const handleDeleteCheckin = async (checkinId: string) => {
+    setError(null);
+    try {
+      await deleteCheckin(checkinId);
+    } catch (err) {
+      setError(formatFirestoreUserError(err, 'Could not delete check-in.'));
+    }
+  };
+
+  const handleDeleteInsight = async (insightId: string) => {
+    setError(null);
+    try {
+      await deleteInsight(insightId);
+    } catch (err) {
+      setError(formatFirestoreUserError(err, 'Could not delete insight report.'));
     }
   };
 
@@ -163,7 +182,7 @@ export const ImproveModule: React.FC<ImproveModuleProps> = ({ onNavigate }) => {
       });
       setUserNote('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate progress insights.');
+      setError(formatFirestoreUserError(err, 'Unable to generate or save progress insights.'));
     } finally {
       setAnalyzing(false);
     }
@@ -393,7 +412,7 @@ export const ImproveModule: React.FC<ImproveModuleProps> = ({ onNavigate }) => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => void deleteCheckin(ch.id)}
+                    onClick={() => void handleDeleteCheckin(ch.id)}
                     aria-label="Delete check-in"
                     className="text-slate-600 hover:text-rose-400 p-0.5 shrink-0 cursor-pointer"
                   >
@@ -495,7 +514,7 @@ export const ImproveModule: React.FC<ImproveModuleProps> = ({ onNavigate }) => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => void deleteInsight(report.id)}
+                    onClick={() => void handleDeleteInsight(report.id)}
                     aria-label="Delete insight report"
                     className="p-2 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10 transition-colors cursor-pointer shrink-0"
                   >

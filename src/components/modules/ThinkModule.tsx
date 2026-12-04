@@ -13,7 +13,12 @@ import {
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useZynexa } from '../../context/ZynexaContext';
 import { callThinkApi } from '../../lib/api';
-import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import {
+  db,
+  formatFirestoreUserError,
+  handleFirestoreError,
+  OperationType,
+} from '../../lib/firebase';
 import {
   type ChatMessage,
   formatRelativeDate,
@@ -98,7 +103,13 @@ export const ThinkModule: React.FC<ThinkModuleProps> = ({
       },
       (err) => {
         setMessagesLoading(false);
-        handleFirestoreError(err, OperationType.LIST, msgPath);
+        try {
+          handleFirestoreError(err, OperationType.LIST, msgPath);
+        } catch {
+          setError(
+            formatFirestoreUserError(err, 'Unable to load conversation messages right now.')
+          );
+        }
       }
     );
 
@@ -170,8 +181,7 @@ export const ThinkModule: React.FC<ThinkModuleProps> = ({
         priorHistory.length === 0 ? aiResponse.suggestedTitle : undefined
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to reach Gemini AI. Please retry.';
-      setError(msg);
+      setError(formatFirestoreUserError(err, 'Unable to complete your request. Please retry.'));
       if (convId) {
         setFailedRetryPayload({
           convId,
@@ -212,7 +222,7 @@ export const ThinkModule: React.FC<ThinkModuleProps> = ({
         setMessages([]);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete conversation.');
+      setError(formatFirestoreUserError(err, 'Could not delete conversation.'));
     }
   };
 

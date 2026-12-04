@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useZynexa } from '../../context/ZynexaContext';
 import { callCreateApi } from '../../lib/api';
+import { formatFirestoreUserError } from '../../lib/firebase';
 import { formatRelativeDate } from '../../types/zynexa';
 
 const CONTENT_TYPES = [
@@ -116,7 +117,7 @@ export const CreateModule: React.FC = () => {
       setEditorMode('preview');
       setPrompt('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate content right now.');
+      setError(formatFirestoreUserError(err, 'Unable to generate or save content right now.'));
     } finally {
       setGenerating(false);
     }
@@ -135,7 +136,7 @@ export const CreateModule: React.FC = () => {
       setSaveFeedback('Saved to Firestore');
       setTimeout(() => setSaveFeedback(null), 2500);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save edits.');
+      setError(formatFirestoreUserError(err, 'Unable to save edits.'));
     } finally {
       setSaving(false);
     }
@@ -179,7 +180,7 @@ export const CreateModule: React.FC = () => {
         setSelectedId(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete document.');
+      setError(formatFirestoreUserError(err, 'Could not delete document.'));
     }
   };
 

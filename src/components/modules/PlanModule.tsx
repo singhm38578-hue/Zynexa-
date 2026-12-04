@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useZynexa } from '../../context/ZynexaContext';
 import { callPlanApi } from '../../lib/api';
+import { formatFirestoreUserError } from '../../lib/firebase';
 import { formatRelativeDate, type PlanCategory } from '../../types/zynexa';
 
 const CATEGORIES: PlanCategory[] = ['Study', 'Work', 'Business', 'Personal'];
@@ -83,7 +84,7 @@ export const PlanModule: React.FC = () => {
       setGoal('');
       setContext('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate plan right now.');
+      setError(formatFirestoreUserError(err, 'Unable to generate or save plan right now.'));
     } finally {
       setGenerating(false);
     }
@@ -95,7 +96,7 @@ export const PlanModule: React.FC = () => {
     try {
       await togglePlanStep(activePlan, stepId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update step.');
+      setError(formatFirestoreUserError(err, 'Could not update step.'));
     } finally {
       setTogglingStepId(null);
     }
@@ -110,7 +111,7 @@ export const PlanModule: React.FC = () => {
       await addCustomPlanStep(activePlan, newStepTitle.trim(), newStepDuration.trim());
       setNewStepTitle('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not add custom step.');
+      setError(formatFirestoreUserError(err, 'Could not add custom step.'));
     } finally {
       setAddingStep(false);
     }
@@ -123,7 +124,7 @@ export const PlanModule: React.FC = () => {
         setSelectedPlanId(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete plan.');
+      setError(formatFirestoreUserError(err, 'Could not delete plan.'));
     }
   };
 

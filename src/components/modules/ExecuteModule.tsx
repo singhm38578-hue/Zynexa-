@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useZynexa } from '../../context/ZynexaContext';
 import { callExecuteApi } from '../../lib/api';
+import { formatFirestoreUserError } from '../../lib/firebase';
 import {
   type ExecutionActionItem,
   type ExecutionActionType,
@@ -93,7 +94,7 @@ export const ExecuteModule: React.FC = () => {
       setRequestText('');
       setStatusFilter('all');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to prepare action proposal.');
+      setError(formatFirestoreUserError(err, 'Unable to prepare or save action proposal.'));
     } finally {
       setProposing(false);
     }
@@ -208,7 +209,7 @@ export const ExecuteModule: React.FC = () => {
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to execute approved action.');
+      setError(formatFirestoreUserError(err, 'Unable to execute or record approved action.'));
     } finally {
       setProcessingId(null);
     }
@@ -225,7 +226,7 @@ export const ExecuteModule: React.FC = () => {
         'Rejected by user before execution. No action was taken.'
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not reject proposal.');
+      setError(formatFirestoreUserError(err, 'Could not reject proposal.'));
     } finally {
       setProcessingId(null);
     }
@@ -235,7 +236,7 @@ export const ExecuteModule: React.FC = () => {
     try {
       await deleteExecutionAction(actionId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete action record.');
+      setError(formatFirestoreUserError(err, 'Could not delete action record.'));
     }
   };
 
