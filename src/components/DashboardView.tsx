@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -41,9 +41,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [quickPrompt, setQuickPrompt] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
-  const firstName =
-    (profile?.displayName || user?.displayName || 'there').trim().split(/\s+/)[0] || 'there';
+  const displayName = (profile?.displayName || user?.displayName || 'ZYNEXA Member').trim();
+  const email = (profile?.email || user?.email || '').trim();
+  const photoURL = (profile?.photoURL || user?.photoURL || '').trim();
+  const firstName = displayName.split(/\s+/)[0] || 'there';
+  const initials = displayName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((n) => n[0]?.toUpperCase() ?? '')
+    .join('');
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [photoURL]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,17 +140,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-8 pb-8">
-      {/* Personal Greeting & Identity */}
-      <section className="space-y-2">
-        <p className="text-xs font-medium tracking-[0.2em] text-cyan-300">
-          YOUR INTELLIGENCE. YOUR WORLD.
-        </p>
-        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white">
-          {getGreeting()}, {firstName}.
-        </h1>
-        <p className="text-sm sm:text-base text-slate-400 max-w-2xl">
-          Your second brain is ready. Ask a question below or open one of your five core modules.
-        </p>
+      {/* Personal Greeting & User Profile Identity */}
+      <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="space-y-2 min-w-0">
+          <p className="text-xs font-medium tracking-[0.2em] text-cyan-300">
+            YOUR INTELLIGENCE. YOUR WORLD.
+          </p>
+          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white">
+            {getGreeting()}, {firstName}.
+          </h1>
+          <p className="text-sm sm:text-base text-slate-400 max-w-2xl">
+            Your second brain is ready. Ask a question below or open one of your five core modules.
+          </p>
+        </div>
+
+        <div
+          data-testid="dashboard-user-profile"
+          className="glass-surface rounded-2xl px-4 py-3 flex items-center gap-3 self-start sm:self-center shrink-0 max-w-full"
+        >
+          {photoURL && !avatarFailed ? (
+            <img
+              src={photoURL}
+              alt={displayName}
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarFailed(true)}
+              className="w-10 h-10 rounded-full object-cover border border-cyan-400/35 shrink-0"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-full bg-blue-600/25 border border-cyan-400/35 flex items-center justify-center text-xs font-semibold text-cyan-200 shrink-0">
+              {initials || 'Z'}
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-white truncate">{displayName}</p>
+            {email && <p className="text-xs text-slate-400 truncate">{email}</p>}
+          </div>
+        </div>
       </section>
 
       {dataError && (

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BrainCircuit,
@@ -42,6 +42,13 @@ const ZynexaShell: React.FC = () => {
   const [activeView, setActiveView] = useState<ModuleView>('dashboard');
   const [pendingThinkPrompt, setPendingThinkPrompt] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const photoURL = profile?.photoURL || user?.photoURL || '';
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [photoURL]);
 
   if (authLoading) {
     return (
@@ -125,11 +132,12 @@ const ZynexaShell: React.FC = () => {
 
         <div className="p-4 border-t border-slate-800/70 space-y-3">
           <div className="flex items-center gap-3 px-2">
-            {user.photoURL ? (
+            {photoURL && !avatarFailed ? (
               <img
-                src={user.photoURL}
+                src={photoURL}
                 alt={displayName}
                 referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
                 className="w-9 h-9 rounded-full object-cover border border-cyan-400/30 shrink-0"
               />
             ) : (
@@ -156,7 +164,7 @@ const ZynexaShell: React.FC = () => {
       </aside>
 
       {/* Mobile / Tablet Compact Header */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 px-4 flex items-center justify-between gap-4 border-b border-slate-800/80 bg-[#060A15]/92 backdrop-blur-xl">
+      <header className="lg:hidden sticky top-0 z-30 h-14 px-4 flex items-center justify-between gap-3 border-b border-slate-800/80 bg-[#060A15]/92 backdrop-blur-xl">
         <button
           type="button"
           onClick={() => setActiveView('dashboard')}
@@ -168,15 +176,41 @@ const ZynexaShell: React.FC = () => {
           </span>
         </button>
 
-        <button
-          type="button"
-          disabled={signingOut}
-          onClick={() => void handleSignOut()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign out</span>
-        </button>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {photoURL && !avatarFailed ? (
+              <img
+                src={photoURL}
+                alt={displayName}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
+                className="w-7 h-7 rounded-full object-cover border border-cyan-400/35 shrink-0"
+              />
+            ) : (
+              <div className="w-7 h-7 rounded-full bg-blue-600/25 border border-cyan-400/35 flex items-center justify-center text-[11px] font-semibold text-cyan-200 shrink-0">
+                {initials || 'Z'}
+              </div>
+            )}
+            <div className="hidden sm:block min-w-0 max-w-[180px]">
+              <p className="text-xs font-semibold text-white truncate leading-tight">
+                {displayName}
+              </p>
+              {email && (
+                <p className="text-[11px] text-slate-400 truncate leading-tight">{email}</p>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => void handleSignOut()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign out</span>
+          </button>
+        </div>
       </header>
 
       {/* Main Content Area */}

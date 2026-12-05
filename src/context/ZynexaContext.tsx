@@ -192,6 +192,13 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+          setProfile({
+            uid: firebaseUser.uid,
+            displayName: safeDisplayName,
+            email: safeEmail,
+            photoURL: safePhoto,
+            analyticsApproved: false,
+          });
         } else {
           const existingData = snap.data() as UserProfile;
           if (
@@ -206,6 +213,14 @@ export const ZynexaProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               photoURL: safePhoto,
               updatedAt: serverTimestamp(),
             });
+            setProfile({
+              ...existingData,
+              displayName: safeDisplayName,
+              email: safeEmail,
+              photoURL: safePhoto,
+            });
+          } else {
+            setProfile(existingData);
           }
         }
         setProfileReady(true);
